@@ -52,9 +52,9 @@ main { width: 100%; max-width: 42em; margin: 0 auto; padding: 3em 1em 1em; box-s
 @media (prefers-reduced-motion: reduce) { #scene * { animation: none; transition: none } }
 h1 { font-variation-settings: "wght" 640, "opsz" 18; line-height: 1.15; }
 a { color: var(--link); text-decoration-thickness: 1px; text-underline-offset: 0.15em; }
-ul { list-style: none; padding: 0; }
+ul { list-style: none; padding: 0; margin: 0; font-size: 16px; }
 li { margin-bottom: 0.5em; }
-.sep { opacity: 0.5; letter-spacing: 0.1em; margin: 1.5em 0; }
+.sep { border: 0; border-top: 2px dashed var(--ink); opacity: 0.35; margin: 2.4em 0; }
 </style>
 <script>
 // The page follows the visitor's clock. Each row is the look at that hour;
@@ -118,7 +118,7 @@ odd visual experiments. I have an interest in bioinformatics,
 video games, the Hapsburg Empire, and Mr. Bean.
 </p>
 
-<p class="sep" aria-hidden="true">- - - - - - - - - - - -</p>
+<hr class="sep">
 
 <ul>
 <li><a href="lab/seven-metros/index.html">Seven Metros in Hexes</a>:
