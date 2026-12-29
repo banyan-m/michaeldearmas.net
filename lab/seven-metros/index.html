@@ -1,0 +1,379 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link rel="icon" href="data:,">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; font-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Seven Metros in Hexes</title>
+<meta name="description" content="Seven large US metro areas drawn side by side on the same hexagon grid in the style of an old roguelike game. Pick a census layer such as population, jobs, commute or home value and compare cities with one shared color scale. Dark, monospace look.">
+<style>
+/* Layout idea: a sticky control strip (layer, scale, one shared legend) over a two-column wall of
+   metro maps in the South Florida ASCII style; one dark world, the same glyphs and colours. */
+:root{
+  color-scheme:dark;
+  --bg:#0a0c0f; --panel:#0f1216; --line:#262b31; --ink:#d6d1c2; --dim:#7d828a; --accent:#f0c93a;
+  --seabg:#0a1320; --sea:#2a62a8; --cell:#101418; --out:#3b4046; --park:#3fa34d; --place:#ffffff;
+  --mono:ui-monospace,"Cascadia Mono","Cascadia Code",Consolas,"DejaVu Sans Mono",Menlo,monospace;
+}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:13px/1.45 var(--mono)}
+header{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 18px;padding:10px 16px 8px}
+header a{color:var(--dim);text-decoration:none}
+h1{font-size:13px;margin:0;letter-spacing:.18em;color:var(--accent);font-weight:700}
+header p{margin:0;color:var(--dim);max-width:80ch}
+#bar{position:sticky;top:0;z-index:5;background:var(--panel);border-top:1px solid var(--line);border-bottom:1px solid var(--line);
+  padding:8px 16px;display:flex;flex-wrap:wrap;gap:8px 18px;align-items:center}
+#bar label{display:flex;align-items:center;gap:8px;cursor:pointer;color:var(--dim)}
+select{font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line);padding:4px 6px}
+input[type=checkbox]{accent-color:var(--accent);margin:0}
+kbd{font:inherit;color:var(--accent)}
+#legend{display:flex;flex-wrap:wrap;gap:2px 14px;flex:1 1 420px;min-width:0}
+#legend span{white-space:nowrap}
+#legend b{font-weight:400;margin-right:5px}
+#note{flex-basis:100%;color:var(--dim);margin:0}
+main{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;padding:16px}
+@media (max-width:900px){main{grid-template-columns:minmax(0,1fr)}}
+.card{border:1px solid var(--line);background:var(--panel);min-width:0;display:flex;flex-direction:column}
+.card header{padding:10px 12px 6px;display:block}
+.card h2{font-size:13px;margin:0 0 4px;color:var(--place);font-weight:400;letter-spacing:.06em;text-wrap:balance}
+.facts{display:flex;flex-wrap:wrap;gap:2px 14px;color:var(--dim)}
+.facts.dens{margin-top:2px}
+.facts b{color:var(--ink);font-weight:400;font-variant-numeric:tabular-nums}
+.wrap{position:relative;height:460px;background:var(--bg);border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+canvas{display:block;width:100%;height:100%;touch-action:none;cursor:crosshair;outline:none}
+canvas:focus-visible{box-shadow:inset 0 0 0 1px var(--accent)}
+.zoom{position:absolute;right:8px;bottom:8px;display:flex;flex-direction:column;gap:4px}
+button{font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);width:28px;height:28px;cursor:pointer;padding:0}
+button:hover{border-color:var(--accent);color:var(--accent)}
+:focus-visible{outline:1px solid var(--accent);outline-offset:1px}
+.loading{position:absolute;inset:0;display:grid;place-items:center;color:var(--dim)}
+.read{padding:8px 12px 10px;min-height:118px;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:0 18px}
+.read .row{display:flex;justify-content:space-between;gap:8px}
+.read .row span:first-child{color:var(--dim)}
+.num,.bar{font-variant-numeric:tabular-nums}
+.bar{white-space:pre;letter-spacing:-.05em}
+.read .hint{grid-column:1/-1;color:var(--dim);margin:0}
+.read .title{grid-column:1/-1;color:var(--place);margin-bottom:2px}
+footer{padding:4px 16px 20px;color:var(--dim);max-width:110ch}
+@media (max-width:560px){.read{grid-template-columns:minmax(0,1fr)}.wrap{height:380px}}
+</style>
+</head>
+<body>
+<header>
+  <a href="../../index.html" title="Back to the home page">← home</a>
+  <h1>SEVEN METROS IN HEXES</h1>
+  <p>New York, Los Angeles, Chicago, Dallas, Houston, Atlanta and Miami on the same H3 hexagons, drawn like an old roguelike. The same glyph and colour mean the same value in every map.</p>
+</header>
+<div id="bar">
+  <label for="layer">Colour by <select id="layer"></select> <kbd>C</kbd></label>
+  <label><input type="checkbox" id="same"> Same scale <kbd>S</kbd></label>
+  <div id="legend"></div>
+  <p id="note"></p>
+</div>
+<main id="grid"></main>
+<footer>
+  Drag to pan, wheel or pinch to zoom, click a hex to read it. Hexes are Uber's H3 cells, about 0.7 km² at the finest zoom; zoomed out, each
+  larger hex adds up the small ones inside it. Sources: jobs from LODES 2024; people from the 2020 Census; commute time, travel mode and home value from
+  the American Community Survey 2020–2024; metro boundaries from the 2023 federal delineation; place names from GeoNames. Survey figures are left
+  blank where fewer than 50 workers or 20 home owners live in a hex. Binned into hexes by metro-hex.
+  <br><br>Density is shown three ways because the usual figure, people per km² of all land, is misleading for metros with large
+  protected or empty areas: most of Miami's land is Everglades and water conservation areas, so its all-land density looks low. Settled
+  density counts only land in hexes where at least 50 people live; typical-resident density is the density of the hex the average
+  resident lives in (population-weighted).
+</footer>
+<script src="data/index.js"></script>
+<script>
+(function(){
+"use strict";
+var IX=window.METRO_INDEX;
+var css=getComputedStyle(document.documentElement);
+function tok(n){return css.getPropertyValue('--'+n).trim();}
+var COL={};['bg','seabg','sea','cell','out','park','place','accent','dim','ink','line'].forEach(function(n){COL[n]=tok(n);});
+var MONO=tok('mono');
+var reduce=window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+/* ---------- formatting ---------- */
+function fmt(n){return Math.round(n).toLocaleString('en-US');}
+function big(n){return n>=1e6?(n/1e6).toFixed(1)+'M':n>=1e4?Math.round(n/1e3)+'k':fmt(n);}
+function money(v){return v>=1e6?'$'+(v/1e6).toFixed(v>=1e7?0:1).replace(/\.0$/,'')+'M':'$'+Math.round(v/1e3)+'k';}
+function pct(v){var x=v*100;return (x===0?'0':x<1?x.toFixed(2).replace(/0$/,''):x<10?x.toFixed(1):Math.round(x))+'%';}
+function esc(s){return String(s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];});}
+function bar(v,w){if(!isFinite(v))return '';var n=Math.round(v*w);return '█'.repeat(n)+'░'.repeat(w-n);}
+
+/* ---------- layers, glyphs, colours: the same as the South Florida map ---------- */
+var PAL=['#2e3f6e','#2f6aa0','#2b9a9c','#4cb37a','#9cc356','#e3c440','#f08a3a','#f24e3c'];
+var RAMP=['·',':','-','=','+','*','#','@'];
+var IND={goods_movement:['G','#4fa3d9','Goods movement','wholesale, transport, warehousing'],manufacturing:['M','#d27c4a','Manufacturing',''],
+  retail_food:['R','#e3c440','Retail and food','shops, hotels, restaurants'],office:['O','#c06ac0','Office','finance, tech, professional, admin'],
+  health_education:['H','#4cb37a','Health, education',''],other:['x','#9a958a','Other','construction, government, arts']};
+var MINW=50,MINOWN=20;
+var DL=[
+  {k:'popd',n:'People per km²',f:function(s){return s.pop>=0.5?s.popd:NaN;},u:function(v){return fmt(v);},note:'Residents, 2020 Census.'},
+  {k:'jobsd',n:'Jobs per km²',f:function(s){return s.jobs>=0.5?s.jobsd:NaN;},u:function(v){return fmt(v);},note:'Jobs located in the hex, LODES 2024.'},
+  {k:'commute',n:'Average commute',f:function(s){return s.commute;},u:function(v){return Math.round(v)+' min';},note:'One way, for residents who travel to work. ACS 2020–2024.'},
+  {k:'value',n:'Median home value',f:function(s){return s.value;},u:money,note:'Owner-occupied homes; values over $2M are reported as $2M. ACS 2020–2024.'},
+  {k:'drive_alone',n:'Share who drive alone to work',m:1},
+  {k:'carpool',n:'Share who carpool',m:1},
+  {k:'transit',n:'Share who take transit',m:1},
+  {k:'walk',n:'Share who walk to work',m:1},
+  {k:'bike',n:'Share who bike to work',m:1},
+  {k:'wfh',n:'Share who work from home',m:1},
+  {k:'industry',n:'Largest kind of job',cat:1,note:'The sector with the most jobs in the hex, LODES 2024.'},
+  {k:'none',n:'Nothing (land and water only)'}
+];
+DL.forEach(function(d){if(d.m){d.f=function(s){return s.mode[d.k];};d.u=pct;d.note='Of workers living in the hex. ACS 2020–2024.';}});
+var dli=0,same=false;
+function layer(){return DL[dli];}
+function classOf(d,s){
+  if(!s||d.k==='none')return -1;
+  if(d.cat){return s.top?IX.groups.indexOf(s.top):-1;}
+  var v=d.f(s);if(!isFinite(v))return -1;var br=IX.breaks[d.k],k=0;while(k<br.length&&v>=br[k])k++;
+  return br.length<7?Math.round(k*7/Math.max(1,br.length)):k;
+}
+function look(d,k){if(d.cat){var g=IND[IX.groups[k]];return {ch:g[0],col:g[1]};}return {ch:RAMP[k],col:PAL[k]};}
+
+/* ---------- one metro: decode, sum children upward, derive figures ---------- */
+function median(bins,get){
+  var tot=0,i;for(i=0;i<bins.length;i++)tot+=get(i);if(tot<=0)return NaN;
+  var half=tot/2,run=0;
+  for(i=0;i<bins.length;i++){var n=get(i);if(run+n>=half&&n>0){var lo=bins[i][0],hi=bins[i][1];return hi===null?lo:lo+(half-run)/n*(hi-lo);}run+=n;}
+  return bins[bins.length-1][0];
+}
+function decode(M){
+  var bin=atob(M.data),b=new Uint8Array(bin.length);for(var i=0;i<bin.length;i++)b[i]=bin.charCodeAt(i);
+  return new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer().then(function(buf){
+    var off=0,A={};
+    M.layout.forEach(function(L){var key=L[0],dt=L[1],n=L[2],T=dt==='<i2'?Int16Array:dt==='<u2'?Uint16Array:Uint32Array,sz=T.BYTES_PER_ELEMENT*n;
+      A[key]=new T(buf.slice(off,off+sz));off+=sz;});
+    var K=M.cols.length,lv={},pos={};
+    var f=new Float32Array(K*M.n);M.cols.forEach(function(c,j){var a=A['c_'+c];for(var i=0;i<M.n;i++)f[j*M.n+i]=a[i];});
+    var cm=M.cols.indexOf('cmean10'),cw=M.cols.indexOf('cw');for(i=0;i<M.n;i++)f[cm*M.n+i]=f[cm*M.n+i]/10*f[cw*M.n+i];
+    lv[8]=f;pos[8]={x:A.x,y:A.y,n:M.n};
+    [7,6].forEach(function(r){var n=M['n'+r],p=A['p'+r],d=new Float32Array(K*n);
+      for(var j=0;j<K;j++){var o8=j*M.n,o=j*n;for(var i=0;i<M.n;i++)d[o+p[i]]+=f[o8+i];}
+      lv[r]=d;pos[r]={x:A['x'+r],y:A['y'+r],n:n};});
+    var col={};M.cols.forEach(function(c,j){col[c]=j;});
+    return {lv:lv,pos:pos,col:col};
+  });
+}
+function stats(M,r,i){
+  var D=M.D,arr=D.lv[r],n=D.pos[r].n,col=D.col;
+  function g(name){return arr[col[name]*n+i];}
+  var land=g('land10m')/100,area=M.area[r],den=Math.max(land,0.1*area),s={land:land,pop:g('pop'),jobs:g('jobs')};
+  var modes=['drive_alone','carpool','transit','walk','bike','wfh','other'];
+  s.mw=0;modes.forEach(function(m){s.mw+=g('m_'+m);});
+  if(s.pop<0.5&&s.jobs<0.5&&s.mw<0.5)return null;
+  s.popd=s.pop/den;s.jobsd=s.jobs/den;
+  s.cw=g('cw');s.commute=s.cw>=MINW?g('cmean10')/s.cw:NaN;
+  s.mode={};modes.forEach(function(m){s.mode[m]=s.mw>=MINW?g('m_'+m)/s.mw:NaN;});
+  var B=IX.bins;s.owners=0;for(var k=0;k<B.length;k++)s.owners+=g('v'+(k<10?'0':'')+k);
+  s.value=s.owners>=MINOWN?median(B,function(k){return g('v'+(k<10?'0':'')+k);}):NaN;
+  s.topcoded=s.value>=B[B.length-1][0];
+  s.ind={};var best=-1,bk=null;IX.groups.forEach(function(k){var v=g('j_'+k);s.ind[k]=v;if(v>best){best=v;bk=k;}});
+  s.top=s.jobs>=MINW?bk:null;
+  return s;
+}
+
+/* ---------- a map card ---------- */
+var MAPS=[],GRID=document.getElementById('grid'),MINPX=12;
+IX.metros.slice().sort(function(a,b){return b.head.pop-a.head.pop;}).forEach(function(m){
+  var h=m.head,el=document.createElement('section');el.className='card';el.id='m-'+m.name;
+  el.innerHTML='<header><h2>'+esc(m.label.toUpperCase())+'</h2><div class="facts">'+
+    '<span><b>'+big(h.pop)+'</b> people</span><span><b>'+big(h.jobs)+'</b> jobs</span>'+
+    '<span><b>'+Math.round(h.commute)+' min</b> commute</span><span><b>'+money(h.value)+'</b> median home</span>'+
+    '<span><b>'+pct(h.transit)+'</b> transit</span><span><b>'+pct(h.wfh)+'</b> from home</span></div>'+
+    '<div class="facts dens" title="Settled: people per km² of land where people live. Typical resident: the density of the hex the average resident lives in. All land: people per km² of all land in the metro, including parks, preserves and farmland.">'+
+    '<span>People per km²:</span><span><b>'+fmt(h.dens_settled)+'</b> settled land</span><span><b>'+fmt(h.dens_weighted)+'</b> typical resident</span><span><b>'+fmt(h.dens_gross)+'</b> all land</span>'+(h.protected_share!==undefined?'<span><b>'+pct(h.protected_share)+'</b> of the area protected</span>':'')+'</div></header>'+
+    '<div class="wrap"><canvas tabindex="0" aria-label="Hex map of the '+esc(m.label)+' metro"></canvas>'+
+    '<div class="loading">Loading '+esc(m.label)+'…</div>'+
+    '<div class="zoom"><button data-z="in" aria-label="Zoom in" title="Zoom in">+</button><button data-z="out" aria-label="Zoom out" title="Zoom out">−</button><button data-z="fit" aria-label="Show the whole metro" title="Show the whole metro">▣</button></div></div>'+
+    '<div class="read"><p class="hint">Hover over a hex to read it; click to keep it here.</p></div>';
+  GRID.appendChild(el);
+  var o={m:m,el:el,cv:el.querySelector('canvas'),wrap:el.querySelector('.wrap'),read:el.querySelector('.read'),
+    M:null,V:{x:0,y:0,s:1},cw:0,ch:0,dpr:1,hov:null,sel:null,raf:0,k:{},loading:false};
+  MAPS.push(o);
+});
+
+function fitScale(o,ext){var w=ext[2]-ext[0]+2,h=ext[3]-ext[1]+2;return Math.min(o.cw/w,o.ch/h)*0.96;}
+function sharedScale(){var s=Infinity;MAPS.forEach(function(o){if(o.cw)s=Math.min(s,fitScale(o,o.m.ext));});return s;}
+function fit(o){var e=o.m.ext;o.V.x=(e[0]+e[2])/2;o.V.y=(e[1]+e[3])/2;o.V.s=same?sharedScale():fitScale(o,e);}
+function res(o){var M=o.M;if(!M)return 6;for(var r=8;r>6;r--)if(M.sp[r]*o.V.s>=MINPX)return r;return 6;}
+function schedule(o){if(!o.raf)o.raf=requestAnimationFrame(function(){o.raf=0;render(o);});}
+function scheduleAll(){MAPS.forEach(schedule);}
+function resize(o){
+  var w=o.wrap.clientWidth,h=o.wrap.clientHeight;if(!w||!h)return;
+  var first=!o.cw;o.dpr=window.devicePixelRatio||1;o.cw=w;o.ch=h;
+  o.cv.width=Math.round(w*o.dpr);o.cv.height=Math.round(h*o.dpr);
+  if(first||same)fit(o);schedule(o);
+}
+function sx(o,x){return (x-o.V.x)*o.V.s+o.cw/2;}
+function sy(o,y){return (y-o.V.y)*o.V.s+o.ch/2;}
+function wx(o,px){return o.V.x+(px-o.cw/2)/o.V.s;}
+function wy(o,py){return o.V.y+(py-o.ch/2)/o.V.s;}
+function clampV(o){var e=o.m.ext;o.V.x=Math.max(e[0],Math.min(e[2],o.V.x));o.V.y=Math.max(e[1],Math.min(e[3],o.V.y));}
+function limits(o){return [Math.min(fitScale(o,o.m.ext),same?sharedScale():Infinity)*0.7,48/(o.M?o.M.sp[8]:0.9)];}
+function zoomAt(o,f,px,py){
+  var L=limits(o),ns=Math.max(L[0],Math.min(L[1],o.V.s*f));
+  if(same){MAPS.forEach(function(q){var ax=q===o?wx(q,px):q.V.x,ay=q===o?wy(q,py):q.V.y,qx=q===o?px:q.cw/2,qy=q===o?py:q.ch/2;
+      q.V.s=ns;q.V.x=ax-(qx-q.cw/2)/ns;q.V.y=ay-(qy-q.ch/2)/ns;clampV(q);schedule(q);});}
+  else{var ax=wx(o,px),ay=wy(o,py);o.V.s=ns;o.V.x=ax-(px-o.cw/2)/ns;o.V.y=ay-(py-o.ch/2)/ns;clampV(o);schedule(o);}
+}
+
+/* class of every hex at a resolution, cached per layer */
+function classes(o,r){
+  var d=layer(),key=d.k+'@'+r;if(o.k.key===key)return o.k.a;
+  var n=o.M.D.pos[r].n,a=new Int8Array(n),pop=new Uint8Array(n);
+  for(var i=0;i<n;i++){var s=stats(o.M,r,i);a[i]=classOf(d,s);pop[i]=s?1:0;}
+  o.k={key:key,a:a,has:pop};return a;
+}
+function hexPath(ctx,x,y,tpl,k){ctx.moveTo(x+tpl[0][0]*k,y+tpl[0][1]*k);for(var i=1;i<tpl.length;i++)ctx.lineTo(x+tpl[i][0]*k,y+tpl[i][1]*k);ctx.closePath();}
+function hash(i,r){var h=Math.imul(i+1,374761393)^Math.imul(r,668265263);h=Math.imul(h^(h>>>13),1274126177);return (h^(h>>>16))>>>0;}
+
+function render(o){
+  var ctx=o.cv.getContext('2d');ctx.setTransform(o.dpr,0,0,o.dpr,0,0);
+  ctx.fillStyle=COL.bg;ctx.fillRect(0,0,o.cw,o.ch);
+  if(!o.M||!o.M.D)return;
+  var M=o.M,r=res(o),P=M.D.pos[r],n=P.n,s=o.V.s,sp=M.sp[r]*s,tpl=M.tpl[r].map(function(p){return [p[0]*s,p[1]*s];}),
+      cls=classes(o,r),has=o.k.has,d=layer(),dkey=d.k!=='none',m=sp,i,x,y,vis=[];
+  var land=M.D.lv[r],lc=M.D.col.land10m*n,area=M.area[r],pc=M.D.col.prot10m,pv=pc===undefined?null:pc*n;
+  function prot(i){return pv===null?0:land[pv+i]/100/area;}
+  for(i=0;i<n;i++){x=sx(o,P.x[i]/100);y=sy(o,P.y[i]/100);if(x<-m||y<-m||x>o.cw+m||y>o.ch+m)continue;vis.push(i,x,y);}
+  /* water: hexes that are mostly water and have nobody in them */
+  ctx.fillStyle=COL.seabg;ctx.beginPath();
+  for(var j=0;j<vis.length;j+=3){i=vis[j];if(!has[i]&&land[lc+i]/100<0.15*area)hexPath(ctx,vis[j+1],vis[j+2],tpl,1.03);}
+  ctx.fill();
+  ctx.fillStyle=COL.cell;ctx.beginPath();
+  for(j=0;j<vis.length;j+=3){i=vis[j];if(!(has[i]||land[lc+i]/100>=0.15*area))continue;if(!(dkey&&cls[i]>=0))hexPath(ctx,vis[j+1],vis[j+2],tpl,0.9);}
+  ctx.fill();
+  if(dkey){ctx.globalAlpha=0.34;
+    for(var kk=0;kk<8;kk++){var any=false;ctx.beginPath();
+      for(j=0;j<vis.length;j+=3){i=vis[j];if(cls[i]===kk){hexPath(ctx,vis[j+1],vis[j+2],tpl,0.92);any=true;}}
+      if(any){ctx.fillStyle=look(d,kk).col;ctx.fill();}}
+    ctx.globalAlpha=1;}
+  var fs=Math.max(8,Math.min(20,sp*0.78)),dy=fs*0.04;
+  ctx.font=fs+'px '+MONO;ctx.textAlign='center';ctx.textBaseline='middle';
+  for(j=0;j<vis.length;j+=3){i=vis[j];var ch,cc;
+    if(dkey&&cls[i]>=0){var lk=look(d,cls[i]);ch=lk.ch;cc=lk.col;}
+    else if(!has[i]&&land[lc+i]/100<0.15*area){ch=hash(i,r)%4===0?'~':'';cc=COL.sea;}
+    else if(prot(i)>=0.5){ch='"τ"♣'[hash(i,r)%4];cc=COL.park;}
+    else{ch='.,\'`'[hash(i,r)%4];cc=COL.out;}
+    if(!ch)continue;ctx.fillStyle=cc;ctx.fillText(ch,vis[j+1],vis[j+2]+dy);}
+  /* place names */
+  var lfs=Math.max(10,Math.min(13,fs*0.85)),rects=[],minpop=r===8?0:r===7?40000:150000,shown=0;
+  function free(a){for(var k=0;k<rects.length;k++){var b=rects[k];if(a[0]<b[2]&&a[2]>b[0]&&a[1]<b[3]&&a[3]>b[1])return false;}return true;}
+  ctx.font=lfs+'px '+MONO;ctx.textAlign='left';
+  for(var q=0;q<M.places.length&&shown<(r===6?8:24);q++){var pl=M.places[q];if(pl[3]<minpop&&q>2)continue;
+    var px=sx(o,pl[1]),py=sy(o,pl[2]);if(px<0||py<0||px>o.cw||py>o.ch)continue;
+    var name=pl[0].toUpperCase(),tw=ctx.measureText(name).width,ra=[px+6,py-lfs*0.7,px+10+tw,py+lfs*0.7],la=[px-10-tw,py-lfs*0.7,px-6,py+lfs*0.7],
+      at=free(ra)&&ra[2]<o.cw?ra:free(la)&&la[0]>0?la:null;
+    if(!at)continue;rects.push(at);shown++;
+    ctx.fillStyle=COL.bg;ctx.fillRect(px-4,py-4,8,8);ctx.fillRect(at[0],at[1],at[2]-at[0],at[3]-at[1]);
+    ctx.fillStyle=COL.place;ctx.fillRect(px-2,py-2,4,4);ctx.fillText(name,at[0]+2,py+1);}
+  /* hover and selection */
+  ctx.lineWidth=1.2;
+  if(o.hov&&o.hov.r===r){ctx.strokeStyle=COL.dim;ctx.beginPath();hexPath(ctx,sx(o,P.x[o.hov.i]/100),sy(o,P.y[o.hov.i]/100),tpl,0.95);ctx.stroke();}
+  if(o.sel&&o.sel.r===r){var cx=sx(o,P.x[o.sel.i]/100),cy=sy(o,P.y[o.sel.i]/100);ctx.fillStyle=COL.accent;ctx.beginPath();hexPath(ctx,cx,cy,tpl,1);ctx.fill();
+    ctx.font=fs+'px '+MONO;ctx.textAlign='center';ctx.fillStyle=COL.bg;ctx.fillText('X',cx,cy+dy);}
+}
+
+/* nearest hex centre at the current resolution */
+function pick(o,px,py){
+  if(!o.M||!o.M.D)return null;var r=res(o),P=o.M.D.pos[r],x=wx(o,px)*100,y=wy(o,py)*100,b=-1,bd=Infinity,lim=Math.pow(o.M.sp[r]*100*0.6,2);
+  for(var i=0;i<P.n;i++){var dx=P.x[i]-x,dy=P.y[i]-y,d=dx*dx+dy*dy;if(d<bd){bd=d;b=i;}}
+  return bd<=lim?{r:r,i:b}:null;
+}
+function readout(o,h){
+  if(!h){o.read.innerHTML='<p class="hint">Hover over a hex to read it; click to keep it here.</p>';return;}
+  var s=stats(o.M,h.r,h.i);
+  if(!s){var pr0=o.M.D.col.prot10m!==undefined?o.M.D.lv[h.r][o.M.D.col.prot10m*o.M.D.pos[h.r].n+h.i]/100/o.M.area[h.r]:0;
+    o.read.innerHTML='<p class="hint">'+(pr0>=0.5?'Protected land ('+pct(Math.min(1,pr0))+' of the hex): parks, preserves or conservation land. No residents or jobs recorded.':'Water or empty land: no residents or jobs recorded.')+'</p>';return;}
+  var size={6:'36 km²',7:'5 km²',8:'0.7 km²'}[h.r],near=nearest(o,h);
+  var a='<div class="title">'+(near?'Near '+esc(near):'Hex')+' · '+size+' hex</div><div>';
+  function row(k,v){return '<div class="row"><span>'+k+'</span><span class="num">'+v+'</span></div>';}
+  a+=row('People',fmt(s.pop)+(s.pop>=0.5?' · '+fmt(s.popd)+'/km²':''));
+  a+=row('Jobs',fmt(s.jobs)+(s.jobs>=0.5?' · '+fmt(s.jobsd)+'/km²':''));
+  a+=row('Commute',isFinite(s.commute)?Math.round(s.commute)+' min':'too few workers');
+  a+=row('Home value',isFinite(s.value)?(s.topcoded?'over ':'')+money(s.value):'too few owners');
+  a+=row('Top job type',s.top?IND[s.top][2]:'—');
+  if(o.M.D.col.prot10m!==undefined){var pr=o.M.D.lv[h.r][o.M.D.col.prot10m*o.M.D.pos[h.r].n+h.i]/100/o.M.area[h.r];if(pr>=0.01)a+=row('Protected land',pct(Math.min(1,pr)));}
+  a+='</div><div>';
+  if(s.mw>=MINW)[['drive_alone','Drive'],['carpool','Carpool'],['transit','Transit'],['walk','Walk'],['bike','Bike'],['wfh','Home']].forEach(function(m){
+    a+='<div class="row"><span>'+m[1]+'</span><span class="bar">'+bar(s.mode[m[0]],10)+' '+('    '+pct(s.mode[m[0]])).slice(-5)+'</span></div>';});
+  else a+='<div class="row"><span>How people get to work</span><span>too few workers</span></div>';
+  o.read.innerHTML=a+'</div>';
+}
+function nearest(o,h){var P=o.M.D.pos[h.r],x=P.x[h.i]/100,y=P.y[h.i]/100,b=null,bd=Infinity;
+  o.M.places.forEach(function(p){var d=Math.hypot(p[1]-x,p[2]-y);if(d<bd){bd=d;b=p[0];}});return bd<8?b:null;}
+
+/* input */
+MAPS.forEach(function(o){
+  var cv=o.cv,ptrs={},drag=null,pinch=0;
+  function local(e){var b=cv.getBoundingClientRect();return {x:e.clientX-b.left,y:e.clientY-b.top};}
+  cv.addEventListener('pointerdown',function(e){cv.focus({preventScroll:true});cv.setPointerCapture(e.pointerId);ptrs[e.pointerId]={x:e.clientX,y:e.clientY};
+    var ids=Object.keys(ptrs);if(ids.length===1)drag={x:e.clientX,y:e.clientY,vx:o.V.x,vy:o.V.y,moved:false};
+    else if(ids.length===2){drag=null;pinch=Math.hypot(ptrs[ids[0]].x-ptrs[ids[1]].x,ptrs[ids[0]].y-ptrs[ids[1]].y);}});
+  cv.addEventListener('pointermove',function(e){
+    if(ptrs[e.pointerId]){ptrs[e.pointerId].x=e.clientX;ptrs[e.pointerId].y=e.clientY;}
+    var ids=Object.keys(ptrs);
+    if(ids.length===2&&pinch){var a=ptrs[ids[0]],b=ptrs[ids[1]],d=Math.hypot(a.x-b.x,a.y-b.y),rc=cv.getBoundingClientRect();zoomAt(o,d/pinch,(a.x+b.x)/2-rc.left,(a.y+b.y)/2-rc.top);pinch=d;return;}
+    if(drag){if(Math.abs(e.clientX-drag.x)+Math.abs(e.clientY-drag.y)>5)drag.moved=true;
+      if(drag.moved){o.V.x=drag.vx-(e.clientX-drag.x)/o.V.s;o.V.y=drag.vy-(e.clientY-drag.y)/o.V.s;clampV(o);o.hov=null;schedule(o);}return;}
+    var p=local(e),h=pick(o,p.x,p.y);
+    if((h&&(!o.hov||o.hov.i!==h.i||o.hov.r!==h.r))||(!h&&o.hov)){o.hov=h;schedule(o);if(!o.sel)readout(o,h);}});
+  function up(e){var was=drag;delete ptrs[e.pointerId];if(Object.keys(ptrs).length<2)pinch=0;drag=null;
+    if(was&&!was.moved&&e.type==='pointerup'){var p=local(e);o.sel=pick(o,p.x,p.y);readout(o,o.sel);schedule(o);}}
+  cv.addEventListener('pointerup',up);cv.addEventListener('pointercancel',up);
+  cv.addEventListener('pointerleave',function(){if(o.hov){o.hov=null;schedule(o);if(!o.sel)readout(o,null);}});
+  cv.addEventListener('wheel',function(e){if(!o.M)return;e.preventDefault();var p=local(e),d=e.deltaY*(e.deltaMode===1?40:e.deltaMode===2?400:1);zoomAt(o,Math.exp(-d*0.002),p.x,p.y);},{passive:false});
+  o.el.querySelectorAll('.zoom button').forEach(function(b){b.addEventListener('click',function(){
+    if(!o.M)return;var z=b.getAttribute('data-z');
+    if(z==='fit'){if(same)MAPS.forEach(function(q){if(q.cw){fit(q);schedule(q);}});else{fit(o);schedule(o);}}
+    else zoomAt(o,z==='in'?Math.sqrt(7):1/Math.sqrt(7),o.cw/2,o.ch/2);});});
+  cv.addEventListener('keydown',function(e){var st=60/o.V.s,dx=0,dy=0;
+    if(e.key==='ArrowLeft')dx=-st;else if(e.key==='ArrowRight')dx=st;else if(e.key==='ArrowUp')dy=-st;else if(e.key==='ArrowDown')dy=st;
+    else if(e.key==='+'||e.key==='=')zoomAt(o,Math.sqrt(7),o.cw/2,o.ch/2);else if(e.key==='-')zoomAt(o,1/Math.sqrt(7),o.cw/2,o.ch/2);else return;
+    e.preventDefault();if(dx||dy){o.V.x+=dx;o.V.y+=dy;clampV(o);schedule(o);}});
+  new ResizeObserver(function(){resize(o);}).observe(o.wrap);
+});
+
+/* load each metro's data when its card comes near the screen */
+function load(o){
+  if(o.loading)return;o.loading=true;
+  var s=document.createElement('script');s.src='data/'+o.m.name+'.js';
+  s.onload=function(){var M=window.METRO_DATA[o.m.name];
+    decode(M).then(function(D){M.D=D;o.M=M;o.wrap.querySelector('.loading').remove();if(o.cw)fit(o);schedule(o);})
+      .catch(function(){o.wrap.querySelector('.loading').textContent='This browser cannot unpack the data (it needs DecompressionStream).';});};
+  s.onerror=function(){o.wrap.querySelector('.loading').textContent='Could not load data/'+o.m.name+'.js';};
+  document.body.appendChild(s);
+}
+var io=new IntersectionObserver(function(es){es.forEach(function(en){if(en.isIntersecting){var o=MAPS.filter(function(q){return q.el===en.target;})[0];load(o);io.unobserve(en.target);}});},{rootMargin:'600px 0px'});
+MAPS.forEach(function(o){io.observe(o.el);});
+
+/* shared controls */
+var sel=document.getElementById('layer'),chk=document.getElementById('same');
+sel.innerHTML=DL.map(function(d,i){return '<option value="'+i+'">'+d.n+'</option>';}).join('');
+function legend(){
+  var d=layer(),el=document.getElementById('legend'),h='';
+  if(d.cat)IX.groups.forEach(function(k){var g=IND[k];h+='<span><b style="color:'+g[1]+'">'+g[0]+'</b>'+g[2]+'</span>';});
+  else if(d.k!=='none'){var br=IX.breaks[d.k],n=br.length+1;
+    for(var k=0;k<n;k++){var cls=br.length<7?Math.round(k*7/Math.max(1,br.length)):k,lk=look(d,cls),
+      t=k===n-1?d.u(br[k-1])+'+':k===0?'<'+d.u(br[0]):d.u(br[k-1])+'–'+d.u(br[k]);
+      h+='<span><b style="color:'+lk.col+'">'+lk.ch+'</b>'+t+'</span>';}}
+  h+='<span><b style="color:'+COL.park+'">"</b>mostly protected land, no residents</span>';
+  el.innerHTML=h;
+  document.getElementById('note').textContent=d.note||'';
+}
+function setLayer(i){dli=(i+DL.length)%DL.length;sel.value=dli;legend();MAPS.forEach(function(o){o.k={};schedule(o);var h=o.sel||o.hov;if(h&&o.M)readout(o,h);});}
+function setSame(v){same=v;chk.checked=v;MAPS.forEach(function(o){if(o.cw&&o.M){fit(o);schedule(o);}});}
+sel.addEventListener('change',function(){setLayer(+sel.value);});
+chk.addEventListener('change',function(){setSame(chk.checked);});
+document.addEventListener('keydown',function(e){if(e.target===sel||e.ctrlKey||e.metaKey||e.altKey)return;
+  if(e.key==='c'||e.key==='C'){setLayer(dli+(e.shiftKey?-1:1));}else if(e.key==='s'||e.key==='S'){setSame(!same);}});
+setLayer(0);
+window.__cmp={maps:MAPS,setLayer:setLayer,setSame:setSame,stats:stats,ready:function(){return MAPS.every(function(o){return o.M&&o.M.D;});},load:function(){MAPS.forEach(load);}};
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link rel="icon" href="data:,">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; font-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Michael de Armas</title>
+<meta name="description" content="A plain personal home page: a name, a short introduction and a list of links to code experiments. On a dark charcoal background whose tint drifts with the time of day, a faint line drawing along the bottom shows an ant at a stilt house doing something different each part of the day.">
+<style>
+@font-face {
+  font-family: Newsreader;
+  src: url(fonts/newsreader.woff2);
+  font-weight: 200 800;
+  font-display: swap;
+  size-adjust: 114.9%;
+}
+/* The script below changes these with the time of day. These are the midday values. */
+:root { --bg: #2c3032; --ink: #cbccc5; --link: #b9d9dc; --edge: 0.3px; }
+body {
+  color-scheme: dark;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: Newsreader, Charter, Georgia, serif;
+  font-variation-settings: "wght" 370, "opsz" 18;
+  font-optical-sizing: none;
+  -webkit-text-stroke: var(--edge) currentColor;
+  font-size: 18px;
+  line-height: 1.5;
+  margin: 0;
+  min-height: 100vh;
+  overflow-x: clip;
+  display: flex;
+  flex-direction: column;
+}
+main { width: 100%; max-width: 42em; margin: 0 auto; padding: 3em 1em 1em; box-sizing: border-box; }
+
+/* A line drawing in one faint tint of the page's own text color. Shapes are filled
+   with the background so that near things cover far ones. */
+#scene { display: block; width: 100%; height: clamp(150px, 50vw, 250px); margin-top: auto; overflow: visible; flex: none;
+  --far: color-mix(in oklab, var(--ink) 17%, var(--bg)); --line: color-mix(in oklab, var(--ink) 34%, var(--bg)); --near: color-mix(in oklab, var(--ink) 58%, var(--bg));
+  fill: var(--bg); stroke: var(--line); stroke-width: 1.3; stroke-linecap: round; stroke-linejoin: round }
+.far { stroke: var(--far) } .near { stroke: var(--near) } .n { fill: none }
+.dot { fill: var(--line); stroke: none } .near .dot { fill: var(--near) }
+.dash { fill: none; stroke-dasharray: 7 9 }
+.act, .lit, .stars, #sun, #moon { opacity: 0; transition: opacity 1.5s }
+.on { opacity: 1 !important }
+.bob { animation: bob 5s ease-in-out infinite alternate }
+.steam { animation: steam 4s ease-in-out infinite alternate }
+@keyframes bob { to { transform: translateY(4px) } }
+@keyframes steam { from { opacity: .2 } to { opacity: .8 } }
+@media (prefers-reduced-motion: reduce) { #scene * { animation: none; transition: none } }
+h1 { font-variation-settings: "wght" 640, "opsz" 18; line-height: 1.15; }
+a { color: var(--link); text-decoration-thickness: 1px; text-underline-offset: 0.15em; }
+ul { list-style: none; padding: 0; }
+li { margin-bottom: 0.5em; }
+.sep { opacity: 0.5; letter-spacing: 0.1em; margin: 1.5em 0; }
+</style>
+<script>
+// The page follows the visitor's clock. Each row is the look at that hour;
+// in between, colors and letter thickness blend. Sizes and spacing never change.
+const day = [
+  // hour, background, text,      links,     letter thickness (px)
+  [ 0,    "#17181b", "#9c9ea3", "#9fb2c4", 0.00], // night
+  [ 6.5,  "#232023", "#c2b1ae", "#dcb5ac", 0.10], // dawn
+  [ 9,    "#24292c", "#b2bdbe", "#a9c8d2", 0.20], // morning
+  [12.5,  "#2c3032", "#cbccc5", "#b9d9dc", 0.32], // midday
+  [17,    "#302a24", "#cdb894", "#e8c08f", 0.22], // golden hour
+  [19,    "#2a242b", "#bfabb7", "#d5b1c4", 0.12], // dusk
+  [21.5,  "#1d1d22", "#a5a5b3", "#afb3d1", 0.05], // evening
+  [24,    "#17181b", "#9c9ea3", "#9fb2c4", 0.00], // night again
+];
+function light() {
+  const now = new Date(), hour = now.getHours() + now.getMinutes() / 60;
+  const i = day.findIndex(row => row[0] > hour), a = day[i - 1], b = day[i];
+  let t = (hour - a[0]) / (b[0] - a[0]);
+  t = t * t * (3 - 2 * t); // ease in and out of each phase
+  const mix = n => `color-mix(in oklab, ${a[n]}, ${b[n]} ${(t * 100).toFixed(2)}%)`;
+  const set = (name, value) => document.documentElement.style.setProperty(name, value);
+  set("--bg", mix(1));
+  set("--ink", mix(2));
+  set("--link", mix(3));
+  set("--edge", (a[4] + (b[4] - a[4]) * t).toFixed(3) + "px");
+
+  // The ant: show whatever is marked for this hour ("22.5-5.5" runs past midnight).
+  const during = hours => hours.split(" ").some(span => {
+    const [from, to] = span.split("-").map(Number);
+    return from < to ? hour >= from && hour < to : hour >= from || hour < to;
+  });
+  for (const g of document.querySelectorAll("[data-hours]")) g.classList.toggle("on", during(g.dataset.hours));
+  const scene = document.getElementById("scene");
+  if (!scene) return;
+  scene.setAttribute("aria-label", "An ant at a stilt house on the water, " + scene.querySelector(".act.on").dataset.label);
+  scene.querySelector(".stars").classList.toggle("on", during("19.5-5.5"));
+  // Sun and moon cross the sky in an arc, 12 hours each.
+  const arc = (id, start) => {
+    const p = ((hour - start + 24) % 24) / 12, el = document.getElementById(id);
+    el.classList.toggle("on", p < 1);
+    el.setAttribute("transform", `translate(${370 + 460 * p} ${225 - 180 * Math.sin(Math.PI * Math.min(p, 1))})`);
+  };
+  arc("sun", 6.5);
+  arc("moon", 18.5);
+}
+light();
+document.addEventListener("DOMContentLoaded", light);
+setInterval(light, 60000);
+document.addEventListener("visibilitychange", light);
+</script>
+</head>
+<body>
+<main>
+
+<h1>Michael de Armas</h1>
+
+<p>
+I live in South Florida. I make things with code: maps, small games,
+odd visual experiments. I have an interest in bioinformatics,
+video games, the Hapsburg Empire, and Mr. Bean.
+</p>
+
+<p class="sep" aria-hidden="true">- - - - - - - - - - - -</p>
+
+<ul>
+<li><a href="lab/seven-metros/index.html">Seven Metros in Hexes</a>:
+seven big American cities side by side on the same hexagons, for comparing people, jobs, commutes and home values.</li>
+</ul>
+
+</main>
+
+<svg id="scene" viewBox="300 0 600 300" preserveAspectRatio="xMidYMax meet" role="img" aria-label="">
+<defs>
+<g id="mangrove"><path d="M0 0 Q-8-34 26-36 Q34-66 70-54 Q104-76 128-46 Q170-50 168-16 Q186-6 176 0"/>
+  <path class="n" d="M24-2 Q20 14 10 26M50-2 V26M92-2 Q84 12 80 26M92-2 Q104 10 110 26M138-2 Q134 12 128 26M138-2 Q152 10 156 26"/></g>
+
+<!-- ant: three body parts, bent antennae, six limbs with the front ones used as arms -->
+<g id="ant-body"><g transform="translate(-15 -20) rotate(-38)"><ellipse rx="15" ry="10.5"/><path class="n" d="M-3-10Q2 0-3 10M-9-8Q-5 0-9 8"/></g><circle cx="-1" cy="-30" r="3"/><ellipse cx="3" cy="-43" rx="6.8" ry="13.5" transform="rotate(10 3 -43)"/></g>
+<g id="ant-head"><path class="n" d="M6-75L1-90L12-97M13-75L15-89L27-93"/><ellipse cx="9" cy="-66" rx="11.5" ry="10"/><circle class="dot" cx="13" cy="-68" r="2.4"/><path class="n" d="M20-62l5 2M14-60q3 1 5-1"/></g>
+<path id="ant-legs" class="n" d="M1-31L7-16L2-1h5M4-32L14-17L10-1h5"/>
+<g id="ant-stand"><use href="#ant-legs"/><use href="#ant-body"/><use href="#ant-head"/><path class="n" d="M8-47L28-45L51-57M8-42L19-33L16-23"/></g>
+<g id="ant-sit" transform="translate(0 10)"><path class="n" d="M3-32L20-26L24-10"/><use href="#ant-body"/><use href="#ant-head"/><path class="n" d="M8-46L22-34L32-38"/></g>
+<g id="cube"><path d="M0 4L8 0L16 4V13L8 17L0 13Z"/><path class="n" d="M0 4L8 8L16 4M8 8V17"/></g>
+</defs>
+
+<g class="stars"><g class="dot"><circle cx="395" cy="40" r="1.5"/><circle cx="470" cy="75" r="1.2"/><circle cx="560" cy="25" r="1.6"/><circle cx="640" cy="62" r="1.1"/><circle cx="745" cy="35" r="1.5"/><circle cx="815" cy="78" r="1.2"/><circle cx="250" cy="60" r="1.4"/><circle cx="130" cy="30" r="1.2"/><circle cx="930" cy="45" r="1.5"/><circle cx="1060" cy="70" r="1.2"/><circle cx="1140" cy="28" r="1.5"/><circle cx="20" cy="70" r="1.2"/><circle cx="-110" cy="40" r="1.5"/><circle cx="1290" cy="60" r="1.2"/><circle cx="1420" cy="35" r="1.5"/></g></g>
+<circle id="sun" r="18"/>
+<path id="moon" d="M4-15 A15 15 0 1 0 15 4 A12 12 0 0 1 4-15Z"/>
+
+<!-- far shore, water -->
+<g class="far"><path d="M-1500 236 H2700 V330 H-1500Z"/>
+<use href="#mangrove" x="90" y="236"/><use href="#mangrove" transform="translate(1110 236) scale(-1.15 1.1)"/>
+<path class="dash" d="M60 270h70M210 284h44M330 266h34M600 270h50M690 286h70M880 268h60M1010 284h48M-180 276h80M1260 274h80"/></g>
+
+<!-- stilt house -->
+<path class="n" d="M480 211V292M580 211V292M680 211V292M780 211V292M480 246 L580 214M680 246 L780 214"/>
+<rect x="455" y="203" width="350" height="8" rx="2"/>
+<rect x="655" y="136" width="118" height="67"/><path d="M640 140 L714 96 L788 140Z"/>
+<rect x="733" y="160" width="24" height="43"/><rect x="672" y="153" width="38" height="26"/>
+<g class="lit" data-hours="5.5-7.5 18-22.5"><rect x="672" y="153" width="38" height="26" style="fill:var(--line)"/><path class="n" d="M691 153v26M672 166h38" style="stroke:var(--bg)"/></g>
+<path class="n" d="M691 153v26M672 166h38" stroke-width="1"/>
+<path d="M820 292 V186 Q827 180 834 186 V292"/>
+
+<!-- one group per activity -->
+<g class="near">
+<g class="act" data-hours="5.5-8" data-label="having his morning coffee on the dock">
+  <use href="#ant-stand" x="500" y="203"/><rect x="556" y="183" width="30" height="20"/>
+  <path d="M563 171h13v12h-13z"/><path class="n" d="M576 174q6 0 0 6"/>
+  <path class="n steam" d="M567 166q-4-5 0-9t0-9M573 166q-4-5 0-9t0-9"/></g>
+<g class="act" data-hours="8-11" data-label="fishing from his rowboat"><g class="bob">
+  <g transform="translate(418 262) scale(-1 1)"><use href="#ant-sit" x="-4" y="-4"/><path class="n" d="M22-14 L66-92"/><path class="n" stroke-width="1" d="M66-92 V4"/><circle cx="66" cy="4" r="2.5"/></g>
+  <path d="M368 246 H474 Q468 274 446 274 H394 Q374 274 368 246Z"/><path class="n" d="M370 253H472"/></g></g>
+<g class="act" data-hours="11-15" data-label="reading in the shade of an umbrella">
+  <path class="n" d="M566 203V124"/><path d="M494 124 Q566 66 638 124Z"/><path class="n" d="M530 124 Q544 94 566 95 Q588 94 602 124"/>
+  <path class="n" d="M496 176 L516 200 H560 M520 203V199M556 203V199"/><use href="#ant-sit" x="532" y="188"/>
+  <path d="M572 160 L589 166 L606 160 V184 L589 190 L572 184Z"/><path class="n" d="M589 166V190"/></g>
+<g class="act" data-hours="15-18" data-label="painting a still life of sugar cubes">
+  <use href="#ant-stand" x="505" y="203"/><path class="n" d="M556 146 L575 150"/>
+  <path class="n" d="M600 124 L584 203M604 124 L624 203"/><path d="M578 128 H630 V174 H578Z"/>
+  <g stroke-width="1.1"><use href="#cube" x="588" y="151"/><use href="#cube" x="604" y="151"/><use href="#cube" x="596" y="138"/></g>
+  <g transform="translate(631 184) scale(.68)"><use href="#cube" x="0" y="11"/><use href="#cube" x="16" y="11"/><use href="#cube" x="8" y="-2"/></g></g>
+<g class="act" data-hours="18-20" data-label="lighting the lanterns">
+  <path class="n" d="M590 203V124H572V131"/><rect x="564" y="136" width="16" height="22" rx="3" style="fill:var(--line)"/><path d="M561 136h22l-5-6h-12z"/>
+  <path class="n" stroke-width="1" d="M590 124 Q616 146 644 138"/><g class="dot"><circle cx="604" cy="134" r="2.4"/><circle cx="618" cy="139" r="2.4"/><circle cx="632" cy="140" r="2.4"/></g>
+  <use href="#ant-stand" x="500" y="203"/></g>
+<g class="act" data-hours="20-22.5" data-label="looking at the stars">
+  <path class="n" d="M588 150 L570 203M588 150 V203M588 150 L608 203"/><path d="M560 153 L618 116 L627 129 L567 163Z"/><path d="M612 114 L622 109 L634 128 L625 134Z"/>
+  <use href="#ant-stand" x="504" y="203"/></g>
+<g class="act" data-hours="22.5-5.5" data-label="asleep in bed">
+  <rect x="672" y="153" width="38" height="26" style="stroke:var(--line)"/>
+  <g stroke-width="1.1"><path d="M674 179V174Q675 169 681 169H694Q700 169 700 175V179Z"/><path class="n" d="M683 161L679 156M689 160L692 155L696 156"/><ellipse cx="687" cy="167" rx="8" ry="6.6"/><path class="n" d="M688 167.5q2 2 4 .5"/><path d="M695 179Q696 170 703 170H710V179Z"/></g>
+  <path class="n steam" stroke-width="1.2" d="M738 92h7l-7 8h7M749 75h9l-9 10h9"/></g>
+</g>
+</svg>
+
+</body>
+</html>
